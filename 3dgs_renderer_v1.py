@@ -31,7 +31,7 @@ for _candidate in (_here / "shared", _here.parent / "shared"):
 from camera import Camera
 from gaussian_set import GaussianSet
 from projected_gaussians import ProjectedGaussians
-from splat_math import ALPHA_CUTOFF, SUPPORT_RADIUS_SQUARED, quaternion_to_matrix
+from splat_math import ALPHA_CUTOFF, SUPPORT_RADIUS_SQUARED, TRANSMITTANCE_CUTOFF, quaternion_to_matrix
 # A faint splat reaches ALPHA_CUTOFF sooner than a strong one, so it can be truncated sooner than
 # the full 3-sigma disc. `beta` scales how quickly that happens. Note the Warp trainers use
 # `compact_box.beta = 0.5`; these renderers keep 1.0, which is what v2 and v3 have always applied.
@@ -166,12 +166,34 @@ class CpuRenderer:
             y = py + 0.5
             for px in range(self.camera.width):
                 x = px + 0.5
-                # TODO: Calculate the RGB value at (x, y)
+
                 # Composite the sorted splats front to back, then finish with the
                 # background weighted by the remaining transmittance.
 
-                # TODO: The RHS is a placeholder
-                image[py, px] = np.zeros(3, dtype=np.float32)
+                accumulated_color = np.zeros(3, dtype=np.float32)
+                transmittance = 1.0
+
+                for i in range(len(projected.centres)):
+                    if supports[i] == 0.0:
+                        continue
+
+                    du, dv = np.array([x, y]) - projected.centres[i]
+                    a, b, c = projected.conics[i].ravel()
+                    q = a * du * du + 2 * b * du * dv + c * dv * dv
+                    if q > supports[i]:
+                        continue
+
+                    density = np.exp(-q / 2)
+                    alpha = min(density * projected.opacities[i], 0.99)
+                    if alpha < ALPHA_CUTOFF:
+                        continue
+
+                    accumulated_color += transmittance * alpha * projected.colors[i]
+                    transmittance *= 1 - alpha
+                    if transmittance < TRANSMITTANCE_CUTOFF:
+                        break
+
+                image[py, px] = accumulated_color + transmittance * background_color
 
         return image
 
