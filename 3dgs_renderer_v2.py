@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+from typing import cast
 
 import numpy as np
 from PIL import Image
@@ -28,17 +29,17 @@ TRANSMITTANCE_CUTOFF = 1.0e-4
 
 @wp.kernel
 def rasterize(
-    centres: wp.array(dtype=wp.vec2),
-    conics: wp.array(dtype=wp.vec3),
-    colours: wp.array(dtype=wp.vec3),
-    opacities: wp.array(dtype=wp.float32),
-    supports: wp.array(dtype=wp.float32),
+    centres: wp.array[wp.vec2],
+    conics: wp.array[wp.vec3],
+    colours: wp.array[wp.vec3],
+    opacities: wp.array[wp.float32],
+    supports: wp.array[wp.float32],
     count: int,
     width: int,
     background: wp.vec3,
-    image: wp.array(dtype=wp.vec3),
+    image: wp.array[wp.vec3],
 ):
-    pixel = wp.tid()
+    pixel = cast(int, wp.tid())
     px = float(pixel % width) + 0.5
     py = float(pixel // width) + 0.5
     # TODO: Calculate the RGB at pixel (px, py)
@@ -47,7 +48,7 @@ def rasterize(
     # This must reproduce 3dgs_renderer_v1 exactly.
 
     # TODO: The RHS is a placeholder
-    image[pixel] = wp.vec3(0.0, 0.0, 0.0)
+    image[pixel] = wp.vec3(0.0, 0.0, 0.0) # pyright: ignore[reportIndexIssue]
 
 
 class WarpRenderer:
@@ -103,7 +104,8 @@ def main() -> None:
     splats = GaussianSet.from_ply(args.ply)
     renderer = WarpRenderer(args.width, args.height, len(splats.means), args.device)
     image = renderer.render(splats, camera)
-    Image.fromarray(np.uint8(np.clip(image, 0.0, 1.0) * 255.0)).save(args.output)
+    pixels = (np.clip(image, 0.0, 1.0) * 255.0).astype(np.uint8)
+    Image.fromarray(pixels).save(args.output)
 
 
 if __name__ == "__main__":

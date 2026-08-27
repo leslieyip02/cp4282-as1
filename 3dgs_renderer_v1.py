@@ -194,7 +194,8 @@ def main() -> None:
     )
     splats = GaussianSet.from_ply(args.ply)
     image = CpuRenderer(camera).render(splats)
-    Image.fromarray(np.uint8(np.clip(image, 0.0, 1.0) * 255.0)).save(args.output)
+    pixels = (np.clip(image, 0.0, 1.0) * 255.0).astype(np.uint8)
+    Image.fromarray(pixels).save(args.output)
 
 
 if __name__ == "__main__":

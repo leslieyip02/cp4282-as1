@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
+from typing import cast
+
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -41,20 +43,20 @@ TRANSMITTANCE_CUTOFF = 1.0e-4
 
 @wp.kernel
 def rasterize_tiles(
-    centres: wp.array(dtype=wp.vec2),
-    conics: wp.array(dtype=wp.vec3),
-    colours: wp.array(dtype=wp.vec3),
-    opacities: wp.array(dtype=wp.float32),
-    supports: wp.array(dtype=wp.float32),
-    tile_offsets: wp.array(dtype=wp.int32),
-    packed_pairs: wp.array(dtype=wp.uint64),
+    centres: wp.array[wp.vec2],
+    conics: wp.array[wp.vec3],
+    colours: wp.array[wp.vec3],
+    opacities: wp.array[wp.float32],
+    supports: wp.array[wp.float32],
+    tile_offsets: wp.array[wp.int32],
+    packed_pairs: wp.array[wp.uint64],
     width: int,
     tile_size: int,
     tiles_x: int,
     background: wp.vec3,
-    image: wp.array(dtype=wp.vec3),
+    image: wp.array[wp.vec3],
 ):
-    pixel = wp.tid()
+    pixel = cast(int, wp.tid())
     px_i = pixel % width
     py_i = pixel // width
 
@@ -70,7 +72,7 @@ def rasterize_tiles(
     # weighted by the remaining transmittance, matching 3dgs_renderer_v1.
 
     # TODO: The RHS is a placeholder
-    image[pixel] = wp.vec3(0.0, 0.0, 0.0)
+    image[pixel] = wp.vec3(0.0, 0.0, 0.0) # pyright: ignore[reportIndexIssue]
 
 
 class GaussianFirstWarpRenderer:
@@ -206,7 +208,8 @@ def main() -> None:
         args.tile_pair_capacity,
     )
     image = renderer.render(splats, camera)
-    Image.fromarray(np.uint8(np.clip(image, 0.0, 1.0) * 255.0)).save(args.output)
+    pixels = (np.clip(image, 0.0, 1.0) * 255.0).astype(np.uint8)
+    Image.fromarray(pixels).save(args.output)
 
 
 if __name__ == "__main__":
