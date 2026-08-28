@@ -7,3 +7,5 @@ outputs/
 .vscode
 *.ply
 *.png
+*.err
+*.out
