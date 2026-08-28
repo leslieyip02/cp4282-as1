@@ -42,13 +42,40 @@ def rasterize(
     pixel = cast(int, wp.tid())
     px = float(pixel % width) + 0.5
     py = float(pixel // width) + 0.5
-    # TODO: Calculate the RGB at pixel (px, py)
+
     # One work item per pixel: walk the globally depth-sorted splats, accumulate
     # front to back, and composite the background with the leftover transmittance.
     # This must reproduce 3dgs_renderer_v1 exactly.
 
-    # TODO: The RHS is a placeholder
-    image[pixel] = wp.vec3(0.0, 0.0, 0.0) # pyright: ignore[reportIndexIssue]
+    accumulated_color = wp.vec3(0.0, 0.0, 0.0)
+    transmittance = 1.0
+
+    for i in range(count):
+        support = cast(float, supports[i])
+        if support == 0.0:
+            continue
+
+        du = cast(float, centres[i][0]) - px # pyright: ignore[reportIndexIssue]
+        dv = cast(float, centres[i][1]) - py # pyright: ignore[reportIndexIssue]
+
+        a = cast(float, conics[i][0]) # pyright: ignore[reportIndexIssue]
+        b = cast(float, conics[i][1]) # pyright: ignore[reportIndexIssue]
+        c = cast(float, conics[i][2]) # pyright: ignore[reportIndexIssue]
+        q = a * du * du + 2 * b * du * dv + c * dv * dv
+        if q > support:
+            continue
+
+        density = wp.exp(-q / 2)
+        alpha = min(density * cast(float, opacities[i]), 0.99)
+        if alpha < ALPHA_CUTOFF:
+            continue
+
+        accumulated_color = accumulated_color + transmittance * alpha * colours[i]
+        transmittance = transmittance * (1 - alpha)
+        if transmittance < TRANSMITTANCE_CUTOFF:
+            break
+
+    image[pixel] = accumulated_color + transmittance * background # pyright: ignore[reportIndexIssue]
 
 
 class WarpRenderer:
