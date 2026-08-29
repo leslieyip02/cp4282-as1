@@ -39,7 +39,7 @@ SUPPORT_RADIUS_SQUARED = _reference.SUPPORT_RADIUS_SQUARED
 compact_support = _reference.compact_support
 ALPHA_CUTOFF = _reference.ALPHA_CUTOFF
 TRANSMITTANCE_CUTOFF = 1.0e-4
-
+SPLAT_INDEX_MASK = wp.uint64(0xFFFFFFFF)
 
 @wp.kernel
 def rasterize_tiles(
@@ -66,13 +66,44 @@ def rasterize_tiles(
 
     px = float(px_i) + 0.5
     py = float(py_i) + 0.5
-    # TODO: Compute the RGB value at image[pixel].
+
     # Composite only this pixel's tile list, `tile_offsets[tile] .. tile_offsets[tile + 1]`,
     # which the builder has already sorted near to far. Finish with the background
     # weighted by the remaining transmittance, matching 3dgs_renderer_v1.
 
-    # TODO: The RHS is a placeholder
-    image[pixel] = wp.vec3(0.0, 0.0, 0.0) # pyright: ignore[reportIndexIssue]
+    accumulated_color = wp.vec3(0.0, 0.0, 0.0)
+    transmittance = float(1.0)
+
+    start = cast(int, tile_offsets[tile])
+    end = cast(int, tile_offsets[tile + 1])
+    for i in range(start, end):
+        splat_index = int(wp.uint64(cast(int, packed_pairs[i])) & SPLAT_INDEX_MASK) # pyright: ignore[reportOperatorIssue]
+
+        support = cast(float, supports[splat_index])
+        if support == 0.0:
+            continue
+
+        du = cast(float, centres[splat_index][0]) - px # pyright: ignore[reportIndexIssue]
+        dv = cast(float, centres[splat_index][1]) - py # pyright: ignore[reportIndexIssue]
+
+        a = cast(float, conics[splat_index][0]) # pyright: ignore[reportIndexIssue]
+        b = cast(float, conics[splat_index][1]) # pyright: ignore[reportIndexIssue]
+        c = cast(float, conics[splat_index][2]) # pyright: ignore[reportIndexIssue]
+        q = a * du * du + 2.0 * b * du * dv + c * dv * dv
+        if q > support:
+            continue
+
+        density = wp.exp(-q / 2.0)
+        alpha = min(density * cast(float, opacities[splat_index]), 0.99)
+        if alpha < ALPHA_CUTOFF:
+            continue
+
+        accumulated_color = accumulated_color + transmittance * alpha * colours[splat_index]
+        transmittance = transmittance * (1.0 - alpha)
+        if transmittance < TRANSMITTANCE_CUTOFF:
+            break
+
+    image[pixel] = accumulated_color + transmittance * background # pyright: ignore[reportIndexIssue]
 
 
 class GaussianFirstWarpRenderer:
